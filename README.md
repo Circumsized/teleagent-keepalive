@@ -7,39 +7,48 @@
 
 适配 VPS / NAS / Docker 等任意能访问平台 API 的部署环境，部署机无需安装任何官方客户端。
 
-## 🧭 目录
+> [!WARNING]
+> **本项目仅供个人学习、研究与技术参考，严禁用于商业盈利、批量注册、代挂/出租、绕过付费或额度限制，以及任何违法违规用途。**
+> 自动化保活、多账号并发与 API 反代均可能违反平台服务条款，可能导致账号被限时或永久封禁及数据损失。
+> 使用本项目产生的一切后果（账号、数据、法律责任）由使用者自行承担，与作者无关。
+> 本项目与中国电信 / TeleAI / TeleAgent 等官方平台无任何关联。下载或使用即视为已知悉并同意上述声明。
+
+## ▸ 目录
 
 - [功能总览](#-功能总览)
 - [工作原理](#-工作原理)
 - [快速开始](#-快速开始)
+- [升级与回滚](#-升级与回滚)
 - [多账号](#-多账号)
 - [API 反代](#-api-反代)
 - [配置参考](#-配置参考)
 - [面板使用](#-面板使用)
 - [安全模型](#-安全模型)
+- [免责声明](#-免责声明)
 - [常见问题](#-常见问题)
 - [项目结构](#-项目结构)
+- [自检](#-自检)
 
-## ✨ 功能总览
+## ▸ 功能总览
 
 | 模块 | 能力 | 实现要点 |
 |---|---|---|
-| 🛡️ 实例保活（每账号） | 每 N 秒换票 + 官方心跳，保持实例活跃 | `instance/connect` 换票（默认 300s，最小 60s）+ `refresh` / `heartbeat` 活跃信号 |
-| 🛡️ 故障自愈 | 实例关机/排队自动处理 | `instance/list` 巡检：`status=3` 自动 `start` 拉起；`status=5` 可取消；重启窗口内不误判 |
-| 🌐 打开云电脑 | 页面按钮直达官方网页端 | `/api/desktop/open` 生成临时票据 URL |
-| 🎯 每日积分（每账号） | 自动/手动领取积分福利社 | `checkDayTask` 查态 → `checkTask?type=daily_login`，幂等 + 补跑 + 定时（默认 08:05） |
-| ⚙️ 电源管理（每账号） | 重启 / 重置 / 定时计划 | `instance/restart` / `instance/rebuild` / 每日或每周定时重启 |
-| 👥 多账号并发 | 多个账号各自保活/积分/续期 | 账号数组配置、独立 CookieJar 与凭据目录、**错峰启动**（默认 15s）、面板切换/增删 |
-| 🌐 API 反代 | OpenAI 兼容 `/v1/*` 暴露模型能力 | 双鉴权模式：Web Cookie（默认）/ 桌面 HMAC 签名；每账号独立 API key、并发=1、300ms 抖动 |
-| 🖼️ 视觉 / 生图适配 | 带图聊天自动切 `vision-standard`；生图端点补默认参数 | 对齐桌面内核 wire（`tool_call`、Go UA、无 Bearer）；可用 `proxy.mediaEnabled=false` 关闭 |
-| 🖥️ 桌面 Token 导入 | 一键从本机客户端导入签名凭据（Windows/DPAPI） | DPAPI 解 safeStorage → AES-256-GCM 解 token.json；401 时可选自动重取 |
-| ⌨️ CLI 工具 | `status` / `login-test` / `import-desktop` / `autostart` | 离线状态查看、真实登录自检、桌面导入、Windows 开机自启 |
-| 🔐 账号登录 | 账号密码登录，凭据自动续期 | 滑块验证码本地识别；登录态按账号落盘；剩余 <7 天自动重登（可配） |
-| 📊 机器状态 | 部署机自身监控 | CPU / 内存 / 运行时长 |
-| 📣 企微通知 | 事件推送到企业微信 | 掉线 / 自愈拉起 / 积分到账等，webhook 推送带冷却去重 |
-| 📝 活动日志 | 全量操作留痕 | JSONL 落盘 + 面板实时查看，14 天自动轮转 |
+|  实例保活（每账号） | 每 N 秒换票 + 官方心跳，保持实例活跃 | `instance/connect` 换票（默认 300s，最小 60s）+ `refresh` / `heartbeat` 活跃信号 |
+|  故障自愈 | 实例关机/排队自动处理 | `instance/list` 巡检：`status=3` 自动 `start` 拉起；`status=5` 可取消；重启窗口内不误判 |
+|  打开云电脑 | 页面按钮直达官方网页端 | `/api/desktop/open` 生成临时票据 URL |
+|  每日积分（每账号） | 自动/手动领取积分福利社 | `checkDayTask` 查态 → `checkTask?type=daily_login`，幂等 + 补跑 + 定时（默认 08:05） |
+|  电源管理（每账号） | 重启 / 重置 / 定时计划 | `instance/restart` / `instance/rebuild` / 每日或每周定时重启 |
+|  多账号并发 | 多个账号各自保活/积分/续期 | 账号数组配置、独立 CookieJar 与凭据目录、**错峰启动**（默认 15s）、面板切换/增删 |
+|  API 反代 | OpenAI 兼容 `/v1/*` 暴露模型能力 | 双鉴权模式：Web Cookie（默认）/ 桌面 HMAC 签名；每账号独立 API key、并发=1、300ms 抖动 |
+|  视觉 / 生图适配 | 带图聊天自动切 `vision-standard`；生图端点补默认参数 | 对齐桌面内核 wire（`tool_call`、Go UA、无 Bearer）；可用 `proxy.mediaEnabled=false` 关闭 |
+|  桌面 Token 导入 | 一键从本机客户端导入签名凭据（Windows/DPAPI） | DPAPI 解 safeStorage → AES-256-GCM 解 token.json；401 时可选自动重取 |
+|  CLI 工具 | `status` / `login-test` / `import-desktop` / `autostart` | 离线状态查看、真实登录自检、桌面导入、Windows 开机自启 |
+|  账号登录 | 账号密码登录，凭据自动续期 | 滑块验证码本地识别；登录态按账号落盘；剩余 <7 天自动重登（可配） |
+|  机器状态 | 部署机自身监控 | CPU / 内存 / 运行时长 |
+|  企微通知 | 事件推送到企业微信 | 掉线 / 自愈拉起 / 积分到账等，webhook 推送带冷却去重 |
+|  活动日志 | 全量操作留痕 | JSONL 落盘 + 面板实时查看，14 天自动轮转 |
 
-## 🧠 工作原理
+## ▸ 工作原理
 
 **登录链路**（纯接口实现，无需浏览器）：
 
@@ -55,7 +64,7 @@
 
 **API 反代**：`/v1/chat/completions` 等请求按 API key 路由到对应账号，补充平台私有鉴权后转发 `agent.teleai.com.cn/superCowork/sapi/api/v1/*`，SSE 原样透传。协议细节见 [`docs/REVERSE-ANALYSIS.md`](docs/REVERSE-ANALYSIS.md)，保活与风控设计见 [`docs/KEEPALIVE-ANALYSIS.md`](docs/KEEPALIVE-ANALYSIS.md)。
 
-## 📦 快速开始
+## ▸ 快速开始
 
 ### 环境要求
 
@@ -115,7 +124,7 @@ npm install
 TA_HOST=0.0.0.0 node server.js
 ```
 
-打开 `http://<IP>:8590`，经面板登录页进入，在「👥 多账号」页添加账号（格式与官网一致，如 `h1XXXXXXXXXX`），或在「🔑 账号与通知」页登录默认账号。
+打开 `http://<IP>:8590`，经面板登录页进入，在「多账号」页添加账号（格式与官网一致，如 `h1XXXXXXXXXX`），或在「账号与通知」页登录默认账号。
 
 ### 命令行工具（CLI）
 
@@ -128,7 +137,9 @@ node cli.js autostart on|off|status         # Windows 计划任务开机自启�
 # 通用：--data-dir <目录>  --config <config.json>  --index <序号>
 ```
 
-## 🔄 升级与回滚（v2.1.8 → v3.2.1）
+## ▸ 升级与回滚
+
+> 适用版本：v2.1.8 → v3.2.1
 
 首次启动自动迁移单账号配置：
 - 旧 `auth/keepalive/points/power` → `accounts[0]`（id=`default`）；旧 `data/jwt.txt` → `data/accounts/default/jwt.txt`
@@ -155,17 +166,17 @@ docker compose up -d --build --remove-orphans
 > v3.1 → v3.2 无需数据迁移：新增字段中，`proxy.mediaEnabled/visionSwitch/imageDefaults/autoRefreshDesktop` 属于**运行时默认生效**（首次保存后会写入配置）；`account.proactiveRefreshHours` 需显式写入账号配置才启用（默认 0 = 关闭，仅 401 触发重登）。
 > v3.2.1 为评审加固补丁：修复 DPAPI 在 Windows PowerShell 5.1 的兼容性、异步化导入、来源绑定、撤销语义与媒体 fail-closed；无 schema 变更。
 
-## 👥 多账号
+## ▸ 多账号
 
 - 配置即账号数组：`data/config.json` 的 `accounts: [...]`；**v1 单账号配置会自动迁移**（旧 `data/jwt.txt` 一并搬入 `data/accounts/default/`）
 - 每个账号独立：CookieJar、凭据目录、保活循环、积分计划、重启计划、反代密钥
 - **错峰启动**：第 N 个账号延迟 `N × stagger_sec`（默认 15s）初始化，避免同 IP 同时登录/保活触发风控
-- 面板「👥 多账号」页：添加（自动登录，含滑块）、禁用/启用、移除、切换当前账号；顶栏下拉框全局切换
+- 面板「多账号」页：添加（自动登录，含滑块）、禁用/启用、移除、切换当前账号；顶栏下拉框全局切换
 - 所有账号级接口支持 `?acc=<id>`；缺省用第一个启用账号（例外：`/api/proxy/import-desktop` 用请求体 `id` 指定账号）
 
-> ⚠️ 多账号并发是平台风控的敏感面：请保持错峰，不要所有账号同一分钟打卡，不要共享凭据。
+> **注意**：多账号并发是平台风控的敏感面：请保持错峰，不要所有账号同一分钟打卡，不要共享凭据。
 
-## 🌐 API 反代
+## ▸ API 反代
 
 默认监听同一端口，OpenAI 兼容入口：
 
@@ -200,7 +211,7 @@ print(c.chat.completions.create(model="chat-pro",
 - 媒体策略 fail-closed：`proxy.mediaEnabled=false` 时**精确媒体端点**（含非法 JSON 请求）一律 403；相似路径不会被误分类；`/v1/models` 同步隐藏 `vision-standard` / `image-generation-pro`
 - 风险：`tool_call` 类请求与内核同构，但与聊天同属「App 外使用」；可用 `proxy.mediaEnabled=false` 整体关闭
 
-> ⚠️ 未验证项（如实声明）：Cookie 通道对模型网关的调用路径按「与网页版同源」推断实现，尚未在真实账号上端到端验证。若 `cookie` 模式返回 401/403，请切 `signed` 模式（需填 desktopToken），或在网关侧抓一次网页版请求后对照 `docs/REVERSE-ANALYSIS.md` §5.4 修正请求头；本地已由 `npm test` 覆盖：mock 上游的 401 不重试、SSE 透传、413/429、客户端断开取消、鉴权隔离。
+> **注意**：未验证项（如实声明）：Cookie 通道对模型网关的调用路径按「与网页版同源」推断实现，尚未在真实账号上端到端验证。若 `cookie` 模式返回 401/403，请切 `signed` 模式（需填 desktopToken），或在网关侧抓一次网页版请求后对照 `docs/REVERSE-ANALYSIS.md` §5.4 修正请求头；本地已由 `npm test` 覆盖：mock 上游的 401 不重试、SSE 透传、413/429、客户端断开取消、鉴权隔离。
 
 ### 并发与节奏（风控纪律）
 
@@ -208,7 +219,7 @@ print(c.chat.completions.create(model="chat-pro",
 - 401/403 重试规则：cookie 模式仅在「已存密码 + token 确实刷新」时重试一次；签名模式可自动从桌面客户端重取 token 后重试一次（`proxy.autoRefreshDesktop=false` 关闭）；`40104/40105/40109/40301` 视为风控/封禁/版本错误，**一律不重试**
 - **风险提示**：把模型能力搬出官方 App 使用违反平台条款，存在**账号级封禁**风险（官方 App 同时不可用）。仅建议自有账号低频研究使用，详见 [`docs/KEEPALIVE-ANALYSIS.md`](docs/KEEPALIVE-ANALYSIS.md) §6–§8
 
-## 🔧 配置参考
+## ▸ 配置参考
 
 ### 环境变量（.env）
 
@@ -260,24 +271,24 @@ print(c.chat.completions.create(model="chat-pro",
 }
 ```
 
-> ⚠️ **电源操作说明**：重启走 `instance/restart`（不重装、不动数据，约 1 分钟）；重置走 `instance/rebuild`（清空系统盘软件与数据，需面板二次确认并输入 RESET）。
+> **注意**：**电源操作说明**：重启走 `instance/restart`（不重装、不动数据，约 1 分钟）；重置走 `instance/rebuild`（清空系统盘软件与数据，需面板二次确认并输入 RESET）。
 
-## 🖥️ 面板使用
+## ▸ 面板使用
 
 浅色单页控制台（宝塔式布局），左侧导航六个页面：
 
 | 页面 | 内容 |
 |---|---|
-| 🏠 概览 | 当前账号的实例/凭据/换票/CPU/内存 + 实例保活卡片 |
-| 🎁 积分福利 | 当前账号积分、手动领取、领取时间 |
-| ⚡ 电源管理 | 服务状态、重启/重置、取消排队、定时重启 |
-| 🔑 账号与通知 | 当前账号登录/续期/清除、企微 webhook |
-| 👥 多账号 | 账号列表（状态/凭据/反代）、添加/禁用/移除/切换、反代密钥与模式、全局密钥 |
-| 📜 活动日志 | 全量事件实时流 |
+|  概览 | 当前账号的实例/凭据/换票/CPU/内存 + 实例保活卡片 |
+|  积分福利 | 当前账号积分、手动领取、领取时间 |
+|  电源管理 | 服务状态、重启/重置、取消排队、定时重启 |
+|  账号与通知 | 当前账号登录/续期/清除、企微 webhook |
+|  多账号 | 账号列表（状态/凭据/反代）、添加/禁用/移除/切换、反代密钥与模式、全局密钥 |
+|  活动日志 | 全量事件实时流 |
 
 顶栏账号下拉框切换当前账号；`/api/*` 支持 Basic Auth 供脚本调用。
 
-## 🔐 安全模型
+## ▸ 安全模型
 
 - **凭据存储**：JWT 按账号落盘 `data/accounts/<id>/jwt.txt`（0600）；密码仅以 AES-256-GCM 密文存储，密钥在 `data/.secret`（随机生成、不入库）；明文仅登录瞬间存在于内存
 - **面板认证**：登录页签发 HttpOnly 会话 Cookie（7 天，改密码全部失效）；节流保护；API 侧 Basic Auth 长期可用
@@ -290,9 +301,17 @@ print(c.chat.completions.create(model="chat-pro",
 - **撤销语义**：「清除登录」与该账号的「清除 Token」按钮都会撤销桌面签名凭据，并阻断在途导入回写；桌面导入失败的错误信息已脱敏（不含命令/密文/完整路径）
 - **导入来源绑定**：一个客户端数据目录下有多个已登录账号时，必须显式指定来源账号（fail-closed），导入后持久化来源，自动刷新沿用同一来源
 - **默认收敛**：默认只监听 `127.0.0.1`，未认证访问一律 401
-- ⚠️ 未启用认证时，任何能访问面板的人可获取云电脑临时票据——**切勿裸露公网**
+- **注意**：未启用认证时，任何能访问面板的人可获取云电脑临时票据——**切勿裸露公网**
 
-## ❓ 常见问题
+## ▸ 免责声明
+
+- **性质**：个人学习与技术研究项目，非官方产品；与 TeleAgent / 天翼星辰 / 中国电信等官方平台无任何关联。
+- **禁止用途**：商业盈利、批量注册、代挂/出租账号、绕过付费或额度限制、任何违反法律法规或平台条款的用途。
+- **使用风险**：自动化保活、多账号并发、桌面凭据导入与 API 反代均可能触发平台风控；可能导致账号被限时或永久封禁、数据丢失及服务中断。
+- **责任承担**：一切使用后果（账号、数据、经济损失、法律责任）由使用者自行承担；作者不提供任何形式的担保，亦不承担任何责任。
+- **合规自查**：使用前请自行确认所在地法律与平台服务条款；如不同意，请立即停止使用并删除本项目及全部相关数据。
+
+## ▸ 常见问题
 
 **Q：登录报「换票失败：服务端没有返回有效的 operationToken」？**
 平台 loginFlow 授权要求 code 在同一会话内兑换、跨域携带 Cookie；本仓库已内置按域 jar。若仍出现请附活动日志完整报错。
@@ -309,7 +328,7 @@ print(c.chat.completions.create(model="chat-pro",
 **Q：能改保活频率吗？**
 可以（账号级 `keepalive.refreshSec`，最小 60s）。官方客户端节奏约 5 分钟，更激进只增加风控风险，不建议。
 
-## 🗂️ 项目结构
+## ▸ 项目结构
 
 ```
 teleagent-keepalive-plus/
@@ -335,7 +354,7 @@ teleagent-keepalive-plus/
 └── Dockerfile / docker-compose.yml / .env.example
 ```
 
-## 🧪 自检
+## ▸ 自检
 
 ```bash
 npm test        # 离线冒烟（mock 上游，无外网）：
@@ -346,4 +365,5 @@ npm test        # 离线冒烟（mock 上游，无外网）：
 
 ---
 
-仅供个人学习与自动化运维研究使用，请遵守平台服务条款，风险自担。
+**本项目仅供个人学习与技术研究参考，不构成任何形式的授权、承诺或保证。使用即表示你已知悉并同意：自行遵守平台服务条款与所在地法律法规；账号封禁、数据丢失、经济损失及法律责任均由你自行承担，与作者无关。**
+
