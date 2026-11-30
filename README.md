@@ -1,4 +1,4 @@
-# TeleAgent 多账号保活与反代面板（teleagent-keepalive-plus）
+# TeleAgent 多账号保活与反代面板（teleagent-keepalive）
 
 ![Node](https://img.shields.io/badge/Node.js-%E2%89%A518-339933) ![Deps](https://img.shields.io/badge/%E8%BF%90%E8%A1%8C%E6%97%B6%E4%BE%9D%E8%B5%96-0-007ec6) ![Port](https://img.shields.io/badge/%E9%BB%98%E8%AE%A4%E7%AB%AF%E5%8F%A3-8590-007ec6) ![Proxy](https://img.shields.io/badge/API-OpenAI_%E5%85%BC%E5%AE%B9-412991) ![Platform](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-VPS%20%2F%20NAS%20%2F%20Docker-lightgrey)
 
@@ -75,8 +75,8 @@
 ### 方式一：systemd（Linux VPS，推荐）
 
 ```bash
-git clone <本仓库> /opt/teleagent-keepalive-plus
-cd /opt/teleagent-keepalive-plus
+git clone <本仓库> /opt/teleagent-keepalive
+cd /opt/teleagent-keepalive
 npm install --registry=https://registry.npmmirror.com
 
 cat > .env <<'EOF'
@@ -88,17 +88,17 @@ EOF
 chmod 600 .env
 ```
 
-`/etc/systemd/system/teleagent-keepalive-plus.service`：
+`/etc/systemd/system/teleagent-keepalive.service`：
 
 ```ini
 [Unit]
-Description=teleagent-keepalive-plus
+Description=teleagent-keepalive
 After=network-online.target
 
 [Service]
-WorkingDirectory=/opt/teleagent-keepalive-plus
+WorkingDirectory=/opt/teleagent-keepalive
 Environment=TA_HOST=0.0.0.0
-EnvironmentFile=/opt/teleagent-keepalive-plus/.env
+EnvironmentFile=/opt/teleagent-keepalive/.env
 ExecStart=/usr/bin/node server.js
 Restart=on-failure
 RestartSec=3
@@ -149,7 +149,7 @@ node cli.js autostart on|off|status         # Windows 计划任务开机自启�
 - `/api/welfare/*` 三个临时诊断接口移除
 - `/api/config` 响应结构改为 `{ ok, account }`（账号级字段语义不变）
 - `TA_TOKEN_FILE` 不再生效（凭据按账号存放）
-- Docker 服务/容器名改为 `teleagent-keepalive-plus`；默认端口映射改为 `127.0.0.1:8590:8590`
+- Docker 服务/容器名改为 `teleagent-keepalive`；默认端口映射改为 `127.0.0.1:8590:8590`
 - 非回环监听必须配置面板密码（否则拒绝启动）；未配置反代 key 时 `/v1/*` 仅回环地址可用
 
 **升级步骤（Docker）**
@@ -331,7 +331,7 @@ print(c.chat.completions.create(model="chat-pro",
 ## ▸ 项目结构
 
 ```
-teleagent-keepalive-plus/
+teleagent-keepalive/
 ├── server.js              # HTTP 服务：面板 API + 多账号路由 + /v1 反代挂载 + 桌面导入端点
 ├── cli.js                 # 命令行：status / login-test / import-desktop / autostart
 ├── lib/

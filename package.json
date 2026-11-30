@@ -1,5 +1,5 @@
 {
-  "name": "teleagent-keepalive-plus",
+  "name": "teleagent-keepalive",
   "version": "3.2.1",
   "description": "TeleAgent multi-account cloud PC keepalive + daily points + power management console + OpenAI-compatible API proxy",
   "main": "server.js",

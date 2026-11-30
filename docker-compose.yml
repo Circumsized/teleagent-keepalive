@@ -1,7 +1,7 @@
 services:
-  teleagent-keepalive-plus:
+  teleagent-keepalive:
     build: .
-    container_name: teleagent-keepalive-plus
+    container_name: teleagent-keepalive
     restart: unless-stopped
     ports:
       # 默认只绑回环（安全默认值）。需要局域网/公网访问时：

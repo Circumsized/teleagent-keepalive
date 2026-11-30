@@ -1,4 +1,4 @@
-// 电信云电脑保活（teleagent-keepalive-plus）— 多账号会话保活 + 每日积分 + 电源管理 + API 反代 + 机器状态
+// 电信云电脑保活（teleagent-keepalive）— 多账号会话保活 + 每日积分 + 电源管理 + API 反代 + 机器状态
 // 面向 TeleAgent 平台（agent.teleai.com.cn）。
 //
 // 评审加固点：

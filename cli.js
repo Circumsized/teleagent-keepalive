@@ -21,7 +21,7 @@ const Notifier = require('./lib/notify');
 const { AccountManager } = require('./lib/accounts');
 const Desktop = require('./lib/desktop');
 
-const TASK_NAME = 'TeleAgentKeepalivePlus';
+const TASK_NAME = 'TeleAgentKeepalive';
 const KNOWN = new Set(['data-dir', 'config', 'acc', 'index', 'password', 'password-stdin', 'remember', 'dir', 'desktop-account']);
 
 class CliError extends Error {

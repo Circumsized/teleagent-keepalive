@@ -1,4 +1,4 @@
-# teleagent-keepalive-plus — TeleAgent 多账号保活/积分/电源管理控制台 + OpenAI 兼容 API 反代
+# teleagent-keepalive — TeleAgent 多账号保活/积分/电源管理控制台 + OpenAI 兼容 API 反代
 # 鉴权用面板「多账号」登录（各账号 JWT 落盘 data/accounts/<id>/ 并自动续期）
 # 基础镜像走 DaoCloud 公共加速（docker.io/library/node 的国内缓存），
 # 构建机拉不到 Docker Hub 时无需改任何配置；若想强制回官方源，
