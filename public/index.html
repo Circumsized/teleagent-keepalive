@@ -104,6 +104,7 @@ select{background:#fff;border:1px solid #d5dbe6;color:var(--txt);border-radius:4
     <div data-page="page-points" data-title="积分福利">🎁 积分福利</div>
     <div data-page="page-power" data-title="电源管理">⚡ 电源管理</div>
     <div data-page="page-account" data-title="账号与通知">🔑 账号与通知</div>
+    <div data-page="page-accounts" data-title="多账号">👥 多账号</div>
     <div data-page="page-logs" data-title="活动日志">📜 活动日志</div>
   </div>
   <div class="side-foot">会话心跳 · 每日积分<br>电源管理 · 机器状态</div>
@@ -113,6 +114,7 @@ select{background:#fff;border:1px solid #d5dbe6;color:var(--txt);border-radius:4
   <div class="topbar">
     <h1 id="pg-title">概览</h1>
     <div class="r">
+      <select id="acc-select" title="切换当前账号"></select>
       <span id="ka-state" class="pill p-off">未启动</span>
       <button class="btn" id="btn-panel-logout">退出面板</button>
     </div>
@@ -257,6 +259,41 @@ select{background:#fff;border:1px solid #d5dbe6;color:var(--txt);border-radius:4
       </div>
     </div>
 
+    <!-- 多账号 -->
+    <div class="page" id="page-accounts" style="display:none">
+      <div class="card" style="margin-bottom:14px">
+        <h2>👥 账号列表 <span id="acc-count" class="pill p-off">0</span></h2>
+        <div id="acc-table" class="note">加载中…</div>
+        <div class="actions">
+          <input type="text" class="inp" id="acc-new-name" placeholder="备注名（可选，如 主号 / 小号1）" style="max-width:220px">
+          <input type="text" class="inp" id="acc-new-user" placeholder="账号（手机号或用户名）" style="max-width:220px">
+          <input type="password" class="inp" id="acc-new-pass" placeholder="密码" style="max-width:180px">
+          <button class="btn primary" id="acc-add">＋ 添加账号并登录</button>
+        </div>
+        <div class="note">添加后自动登录（含滑块校验，约 5–20 秒）。所有账号按 <b>stagger_sec</b>（默认 15s）错峰启动，避免同 IP 同时登录触发风控。</div>
+      </div>
+      <div class="card">
+        <h2>🌐 API 反代 <span id="proxy-pill" class="pill p-off">--</span></h2>
+        <div class="row"><span>OpenAI 兼容入口</span><b>POST /v1/chat/completions</b></div>
+        <div class="row"><span>模型</span><b>chat-pro / chat-lite / chat-flash / vision-standard / image-generation-pro</b></div>
+        <div class="row"><span>鉴权</span><b id="proxy-auth-text">--</b></div>
+        <div class="row"><span>视觉 / 生图适配</span><b id="proxy-media">--</b></div>
+        <div class="row"><span>每账号并发 / 间隔</span><b id="proxy-pace">--</b></div>
+        <div id="proxy-warn" class="note" style="display:none;color:var(--err)">⚠️ 未配置任何 API key：反代对本机任意请求开放，公网暴露前必须设置</div>
+        <div class="planbox">
+          <label>全局反代密钥（留空 = 不启用全局密钥；修改后客户端需同步）</label>
+          <div class="planrow">
+            <input type="text" class="inp" id="proxy-global-key" placeholder="sk-local-..." style="max-width:320px">
+            <button class="btn" id="proxy-global-save">保存</button>
+          </div>
+        </div>
+        <div class="note">
+          双鉴权模式：<b>Cookie（Web）</b>= 用网页登录的 operationToken，开箱可用；<b>签名（桌面）</b>= 需在账号行填入桌面客户端 token.json 里的 <code>&lt;tenant&gt;:&lt;JWT&gt;</code>，由本服务计算两轮 HMAC（更接近官方客户端指纹）。<br>
+          ⚠️ 风险提示：把模型能力搬出官方 App 使用违反平台条款，存在账号级封禁风险（错误签名试探会被计数）。详见 docs/KEEPALIVE-ANALYSIS.md。
+        </div>
+      </div>
+    </div>
+
     <!-- 活动日志 -->
     <div class="page" id="page-logs" style="display:none">
       <div class="logs">
@@ -282,6 +319,14 @@ select{background:#fff;border:1px solid #d5dbe6;color:var(--txt);border-radius:4
 <script>
 const $ = (id) => document.getElementById(id);
 let S = null;
+let currentAcc = '';   // 当前选中账号 id（空 = 服务端默认第一个）
+let pollSeq = 0;
+let lastAccSig = '';
+function accUrl(url) {
+  if (!currentAcc || !url.startsWith('/api/')) return url;
+  if (url.startsWith('/api/accounts') || url.startsWith('/api/panel') || url.startsWith('/api/notify') || url.startsWith('/api/logs')) return url;
+  return url + (url.includes('?') ? '&' : '?') + 'acc=' + encodeURIComponent(currentAcc);
+}
 
 // 侧边导航切换
 document.querySelectorAll('#nav div').forEach((d) => d.onclick = () => {
@@ -293,9 +338,16 @@ document.querySelectorAll('#nav div').forEach((d) => d.onclick = () => {
 });
 
 async function poll() {
+  const my = ++pollSeq;
   try {
-    const r = await fetch('/api/status');
-    S = await r.json();
+    const r = await fetch(accUrl('/api/status'));
+    const j = await r.json();
+    if (my !== pollSeq) return; // 旧请求晚到：丢弃，防止覆盖新账号状态
+    if (j && (j.error === 'account_not_found' || j.empty) && currentAcc) {
+      currentAcc = ''; // 选中账号已被移除/禁用：回到默认账号
+      return poll();
+    }
+    S = j;
     render();
   } catch (e) {
     // 不要把渲染异常吞掉：控制台留痕，界面保持上一次状态继续轮询
@@ -308,7 +360,8 @@ setInterval(loadLogs, 5000);
 loadLogs();
 
 function render() {
-  const { auth, keepalive: ka, points: pt, power: pw, system: sy, scheduler: sc } = S;
+  const { auth = {}, keepalive: ka = {}, points: pt = {}, power: pw = {}, system: sy = {}, scheduler: sc = {}, account: cur = {} } = S || {};
+  renderAccounts();
   // 保活
   const pill = $('ka-state');
   const map = { online:['p-ok','保活中'], starting:['p-warn','启动中'], healing:['p-warn','自愈中'], error:['p-err','异常'], off:['p-off','已停'] };
@@ -367,7 +420,15 @@ function render() {
   $('sy-mem-bar').style.width = (sy.mem_pct || 0) + '%';
   $('sy-host').textContent = sy.hostname || '--';
   $('sy-os').textContent = sy.platform || '--';
-  $('lg-days') && ($('lg-days').textContent = auth.ok ? `${auth.expires_text}（剩 ${auth.days_left} 天）` : (auth.error || '未加载'));
+  $('lg-days') && ($('lg-days').textContent = auth.ok
+    ? (auth.days_left != null ? `${auth.expires_text}（剩 ${auth.days_left} 天）` : `${auth.expires_text || '有效'}（不透明令牌）`)
+    : (auth.error || '未加载'));
+  // 未登录/无账号时禁用账号级动作按钮
+  const noAuth = !auth.ok;
+  for (const id of ['ka-open', 'pt-claim', 'ka-toggle', 'ka-reconnect', 'pw-restart', 'pw-rebuild']) {
+    const el = $(id);
+    if (el) el.disabled = noAuth;
+  }
   const scopeMap = { local: '本机', docker: '容器' };
   $('sy-scope').textContent = scopeMap[sy.scope] || '本机';
   // 登录
@@ -379,13 +440,13 @@ function render() {
   $('lg-account').textContent = auth.account_masked || '未保存';
   $('lg-auto').textContent = auth.relogin_check_text || '未配置';
   $('lg-relogin').disabled = !auth.has_password;
-  if (!$('cfg-time').value) $('cfg-time').value = sc.claim_time;
+  if (!$('cfg-time').value && sc.claim_time) $('cfg-time').value = sc.claim_time;
   if (!$('cfg-refresh').value) $('cfg-refresh').value = ka.refresh_sec || 300;
   // 概览瓷片
   const tk = $('tile-ka');
   tk.textContent = ka.instance_status_text || (ka.state === 'online' ? '运行中' : ka.state === 'off' ? '已停' : ka.state);
   tk.style.color = ka.instance_status === 3 ? 'var(--err)' : (ka.state === 'online' ? 'var(--ok)' : '');
-  $('tile-cred').textContent = auth.ok ? (auth.days_left != null ? auth.days_left + ' 天' : '--') : '未登录';
+  $('tile-cred').textContent = auth.ok ? (auth.days_left != null ? auth.days_left + ' 天' : '有效') : '未登录';
   $('tile-cycles').textContent = ka.cycles != null ? ka.cycles : '--';
   $('tile-cycles-s').textContent = ka.last_ticket_text || '';
   $('tile-cpu').textContent = (sy.cpu_pct != null ? sy.cpu_pct : '--') + '%';
@@ -396,6 +457,183 @@ function todayCN() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
+
+// ---------- 多账号渲染 ----------
+function renderAccounts() {
+  const accs = (S && S.accounts) || [];
+  const p = (S && S.proxy) || {};
+  const curId = currentAcc || (S && S.account && S.account.id) || (accs[0] && accs[0].id) || '';
+  // 稳定签名：排除 usage 等高频波动字段；未变化则不重建 DOM（避免清空正在输入的密钥/丢焦点）
+  const sig = JSON.stringify({
+    cur: curId,
+    a: accs.map((a) => ({
+      i: a.id, n: a.name, m: a.account_masked, e: a.enabled,
+      s: a.keepalive && a.keepalive.state, d: a.auth && a.auth.days_left, o: a.auth && a.auth.ok,
+      hk: a.proxy && a.proxy.has_key, pe: a.proxy && a.proxy.enabled, pm: a.proxy && a.proxy.mode,
+      hdt: !!(a.proxy && a.proxy.has_desktop_token),
+    })),
+    p: {
+      e: p.enabled, k: p.key_set, c: p.per_account_keys,
+      me: p.media_enabled, vs: p.vision_switch, idf: p.image_defaults, ard: p.auto_refresh_desktop,
+    },
+  });
+  if (sig !== lastAccSig) {
+    lastAccSig = sig;
+    // 保留用户正在输入的值
+    const typed = {};
+    document.querySelectorAll('#acc-table input, #acc-table select').forEach((el) => {
+      if (el.value) typed[el.id] = el.value;
+    });
+    const sel = $('acc-select');
+    sel.innerHTML = accs.length
+      ? accs.map((a) => `<option value="${esc(a.id)}" ${a.id === curId ? 'selected' : ''}>${esc(a.name)}（${esc(a.account_masked || '-')}）</option>`).join('')
+      : '<option value="">无账号</option>';
+    const cnt = $('acc-count');
+    cnt.textContent = accs.length;
+    cnt.className = 'pill ' + (accs.length ? 'p-ok' : 'p-warn');
+    const rows = accs.map((a) => {
+      const st = a.keepalive && a.keepalive.state;
+      const stateTxt = { online: '保活中', starting: '启动中', healing: '自愈中', error: '异常', off: '已停' }[st] || st || '--';
+      const cls = st === 'online' ? 'p-ok' : (st === 'error' ? 'p-err' : (st ? 'p-warn' : 'p-off'));
+      const days = a.auth && a.auth.days_left != null ? a.auth.days_left + ' 天' : (a.auth && a.auth.ok ? '有效' : '未登录');
+      const hk = a.proxy && a.proxy.has_key ? '（已设 key）' : '';
+      const safeId = esc(a.id);
+      return `<div class="row" style="align-items:center;border-top:1px dashed var(--line);padding:7px 0;flex-wrap:wrap;gap:6px">
+        <b style="min-width:110px">${esc(a.name)}</b>
+        <span style="min-width:100px">${esc(a.account_masked || '-')}</span>
+        <span class="pill ${cls}">${stateTxt}</span>
+        <span style="min-width:70px">${days}</span>
+        <span style="min-width:110px">反代：${a.proxy && a.proxy.enabled ? '开' : '关'}${hk}</span>
+        <span style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn" data-act="switch" data-acc="${safeId}">切换</button>
+          <button class="btn" data-act="toggle" data-acc="${safeId}" data-on="${a.enabled ? 'false' : 'true'}">${a.enabled ? '禁用' : '启用'}</button>
+          <button class="btn danger" data-act="del" data-acc="${safeId}">移除</button>
+        </span>
+        <span style="flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+          <input class="inp" id="pkey-${safeId}" placeholder="${a.proxy && a.proxy.has_key ? '已设置，留空不改' : '反代 API key（该账号专用）'}" style="max-width:200px">
+          <select id="pmode-${safeId}" class="inp" style="max-width:130px">
+            <option value="auto" ${a.proxy && a.proxy.mode === 'auto' ? 'selected' : ''}>auto</option>
+            <option value="cookie" ${a.proxy && a.proxy.mode === 'cookie' ? 'selected' : ''}>cookie(Web)</option>
+            <option value="signed" ${a.proxy && a.proxy.mode === 'signed' ? 'selected' : ''}>signed(桌面)</option>
+          </select>
+          <input class="inp" id="ptok-${safeId}" placeholder="desktopToken &lt;tenant&gt;:&lt;JWT&gt;（签名模式用；已设置则留空）" style="max-width:320px">
+          <button class="btn" data-act="saveproxy" data-acc="${safeId}">保存反代配置</button>
+          <button class="btn" data-act="import" data-acc="${safeId}" title="从本机 TeleAgent 桌面客户端导入 token（Windows）">导入桌面 Token</button>
+          <button class="btn danger" data-act="cleartoken" data-acc="${safeId}" title="撤销已保存的桌面 Token">清除 Token</button>
+        </span>
+      </div>`;
+    }).join('');
+    $('acc-table').innerHTML = rows || '暂无账号，请在下方添加';
+    for (const id of Object.keys(typed)) {
+      const el = $(id);
+      if (el && !el.value) el.value = typed[id];
+    }
+  }
+  // 反代面板（每次刷新，成本低）
+  $('proxy-pill').className = 'pill ' + (p.enabled ? 'p-ok' : 'p-off');
+  $('proxy-pill').textContent = p.enabled ? '已启用' : '已停用';
+  $('proxy-auth-text').textContent = p.key_set ? '全局密钥已设置' : (p.per_account_keys ? `${p.per_account_keys} 个账号密钥` : '未配置（仅本机回环可用）');
+  $('proxy-pace').textContent = `并发 ${p.max_concurrent || 1} / 间隔 ≥${p.min_interval_ms != null ? p.min_interval_ms : 300}ms / 队列 ${p.max_queue || 64}`;
+  $('proxy-media').textContent = p.media_enabled === false
+    ? '关闭（proxy.mediaEnabled=false）'
+    : `开启（带图→${p.vision_switch === false ? '保持原模型' : 'vision-standard'}${p.image_defaults !== false ? '，生图补默认参数' : ''}${p.auto_refresh_desktop !== false ? '，桌面 Token 401 自动重取' : ''}）`;
+  $('proxy-warn').style.display = (!p.key_set && !p.per_account_keys) ? 'block' : 'none';
+  const gk = $('proxy-global-key');
+  if (gk && !gk.value) gk.placeholder = p.key_set ? '已设置（留空不改）' : 'sk-local-...';
+}
+
+function resetAccountInputs() {
+  // 切换账号后清空时间类输入，让 render() 用新账号的值重新填充，避免误保存旧账号配置
+  for (const id of ['cfg-time', 'cfg-refresh', 'pw-plan-time']) {
+    const el = $(id);
+    if (el) el.value = '';
+  }
+}
+function selAcc(id) { currentAcc = id; resetAccountInputs(); poll(); }
+async function toggleAcc(id, on) {
+  const r = await fetch('/api/accounts/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, patch: { enabled: on } }) });
+  const j = await r.json().catch(() => ({}));
+  toast(j.ok ? '账号已' + (on ? '启用' : '禁用') + '（重启服务后生效整套模块）' : '更新失败：' + (j.error || ''), !!j.ok);
+}
+function delAcc(id) {
+  confirmBox('移除账号', '将停止该账号的保活/积分/代理并删除其凭据目录（不可恢复）。确定移除？', async () => {
+    const r = await fetch('/api/accounts/remove', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) });
+    const j = await r.json().catch(() => ({}));
+    toast(j.ok ? '已移除账号' : '移除失败：' + (j.error || ''), !!j.ok);
+    if (currentAcc === id) currentAcc = '';
+    poll();
+  });
+}
+async function saveProxyCfg(id) {
+  const key = $('pkey-' + id).value.trim();
+  const mode = $('pmode-' + id).value;
+  const tok = $('ptok-' + id).value.trim();
+  const patch = { proxy: { mode } };
+  if (key) patch.proxy.apiKey = key;
+  if (tok) patch.proxy.desktopToken = tok;
+  const r = await fetch('/api/accounts/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, patch }) });
+  const j = await r.json().catch(() => ({}));
+  toast(j.ok ? '反代配置已保存' : '保存失败：' + (j.error || ''), !!j.ok);
+}
+async function importDesktop(id) {
+  toast('正在从桌面客户端读取 token（DPAPI）…');
+  const r = await fetch('/api/proxy/import-desktop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) });
+  const j = await r.json().catch(() => ({}));
+  toast(j.ok
+    ? `✅ 已导入桌面 Token（tenant ${j.tenant}${j.source_account ? '，来源 ' + j.source_account : ''}${j.exp_text ? '，有效期至 ' + j.exp_text : ''}）`
+    : '导入失败：' + (j.error || '未知'), !!j.ok);
+  poll();
+}
+async function clearDesktopToken(id) {
+  const r = await fetch('/api/accounts/update', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, patch: { proxy: { clearDesktopToken: true } } }) });
+  const j = await r.json().catch(() => ({}));
+  toast(j.ok ? '已撤销该账号的桌面 Token' : '操作失败：' + (j.error || ''), !!j.ok);
+  poll();
+}
+
+// 账号表格事件委托（避免内联 onclick 拼接）
+$('acc-table').addEventListener('click', (ev) => {
+  const btn = ev.target.closest('button[data-act]');
+  if (!btn) return;
+  const id = btn.getAttribute('data-acc');
+  const act = btn.getAttribute('data-act');
+  if (act === 'switch') selAcc(id);
+  else if (act === 'toggle') toggleAcc(id, btn.getAttribute('data-on') === 'true');
+  else if (act === 'del') delAcc(id);
+  else if (act === 'saveproxy') saveProxyCfg(id);
+  else if (act === 'import') importDesktop(id);
+  else if (act === 'cleartoken') clearDesktopToken(id);
+});
+
+$('acc-select').onchange = () => { selAcc($('acc-select').value); if ($('acc-select').value) currentAcc = $('acc-select').value; };
+$('acc-add').onclick = async () => {
+  const name = $('acc-new-name').value.trim();
+  const account = $('acc-new-user').value.trim();
+  const password = $('acc-new-pass').value;
+  if (!account || !password) return toast('先填账号和密码', false);
+  const btn = $('acc-add');
+  btn.disabled = true; btn.textContent = '登录中（含滑块校验）…';
+  try {
+    const r = await fetch('/api/accounts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, account, password, remember: true }) });
+    const j = await r.json().catch(() => ({}));
+    toast(j.ok ? `✅ ${name || account} 已添加并登录（剩 ${j.days_left} 天）` : '添加失败：' + (j.error || ''), !!j.ok);
+    if (j.ok) {
+      $('acc-new-name').value = ''; $('acc-new-user').value = ''; $('acc-new-pass').value = '';
+      currentAcc = j.id; poll();
+    }
+  } catch (e) { toast('添加失败：' + e.message, false); }
+  btn.disabled = false; btn.textContent = '＋ 添加账号并登录';
+};
+$('proxy-global-save').onclick = async () => {
+  const key = $('proxy-global-key').value.trim();
+  if (!key) return toast('输入全局密钥后再保存（留空无法清除，请改配置文件）', false);
+  const r = await fetch(accUrl('/api/config'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ proxyGlobal: { key } }) });
+  const j = await r.json().catch(() => ({}));
+  toast(j.ok ? '✅ 全局反代密钥已保存' : '保存失败：' + (j.error || ''), !!j.ok);
+  $('proxy-global-key').value = '';
+  poll();
+};
+
 function ago(iso) {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
   if (s < 60) return Math.floor(s) + ' 秒前';
@@ -408,7 +646,7 @@ async function loadLogs() {
     const r = await fetch('/api/logs');
     const ls = await r.json();
     $('logs').innerHTML = ls.map((l) =>
-      `<div class="logline ${l.level}"><span class="t">${l.timestamp}</span> <span class="s">[${l.source}]</span> <span class="m">${esc(l.message)}</span></div>`
+      `<div class="logline ${l.level === 'error' ? 'error' : l.level === 'warning' ? 'warning' : 'info'}"><span class="t">${esc(l.timestamp)}</span> <span class="s">[${esc(l.source)}]</span> <span class="m">${esc(l.message)}</span></div>`
     ).join('') || '<div class="logline">暂无日志</div>';
   } catch {}
 }
@@ -424,7 +662,7 @@ function toast(msg, ok=true) {
 async function post(url, body) {
   const opt = { method: 'POST' };
   if (body) { opt.headers = { 'content-type': 'application/json' }; opt.body = JSON.stringify(body); }
-  const r = await fetch(url, opt);
+  const r = await fetch(accUrl(url), opt);
   return r.json().catch(() => ({}));
 }
 
@@ -451,7 +689,7 @@ $('lg-login').onclick = async () => {
   const btn = $('lg-login');
   btn.disabled = true; btn.textContent = '登录中（含滑块校验）…';
   try {
-    const r = await fetch('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' },
+    const r = await fetch(accUrl('/api/auth/login'), { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ account, password, remember: $('lg-remember').checked }) });
     const j = await r.json().catch(() => ({}));
     toast(j.ok ? `✅ 登录成功，凭据有效期至 ${j.expires_text}（剩 ${j.days_left} 天）` : '登录失败：' + (j.error || '未知'), !!j.ok);
@@ -464,7 +702,7 @@ $('lg-relogin').onclick = async () => {
   toast(r.ok ? `✅ 已续期，有效期至 ${r.expires_text || ''}` : '续期失败：' + (r.error || '未知'), !!r.ok);
   poll();
 };
-$('lg-logout').onclick = () => confirmBox('清除登录凭据', '将删除已保存的账号密码与 data/jwt.txt，清除后保活中断，需重新登录恢复。确定继续？', async () => {
+$('lg-logout').onclick = () => confirmBox('清除登录凭据', '将删除当前账号已保存的密码与 data/accounts/<id>/jwt.txt，并停止该账号的保活与积分任务。确定继续？', async () => {
   const r = await post('/api/auth/logout');
   toast(r.ok ? '已清除登录凭据' : '操作失败', !!r.ok);
   poll();
@@ -528,7 +766,7 @@ $('pw-plan-save').onclick = async () => {
     weekday: parseInt($('pw-plan-day').value, 10) || 0,
     time: $('pw-plan-time').value || '04:30',
   } } };
-  const r = await fetch('/api/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch(accUrl('/api/config'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   toast(j.ok ? ($('pw-plan-on').checked ? `✅ 计划已保存：${$('pw-plan-mode').value === 'weekly' ? '每周' + ['日','一','二','三','四','五','六'][parseInt($('pw-plan-day').value,10)] : '每日'} ${$('pw-plan-time').value || '04:30'}` : '已停用定时重启') : '保存失败：' + (j.error || '未知'), !!j.ok);
   poll();
@@ -536,7 +774,7 @@ $('pw-plan-save').onclick = async () => {
 $('ka-refresh-save').onclick = async () => {
   const refresh = parseInt($('cfg-refresh').value || '300', 10);
   if (!refresh || refresh < 60) return toast('保活间隔不能小于 60 秒', false);
-  const r = await fetch('/api/config', { method: 'POST', headers: { 'content-type': 'application/json' },
+  const r = await fetch(accUrl('/api/config'), { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ keepalive: { refreshSec: refresh } }) });
   const j = await r.json().catch(() => ({}));
   toast(j.ok ? `✅ 保活间隔已保存：${refresh} 秒` : '保存失败：' + (j.error || ''), !!j.ok);
@@ -545,7 +783,7 @@ $('ka-refresh-save').onclick = async () => {
 $('pt-time-save').onclick = async () => {
   const t = $('cfg-time').value;
   if (!/^\d{2}:\d{2}$/.test(t || '')) return toast('先选一个领取时间', false);
-  const r = await fetch('/api/config', { method: 'POST', headers: { 'content-type': 'application/json' },
+  const r = await fetch(accUrl('/api/config'), { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ points: { claim_time: t } }) });
   const j = await r.json().catch(() => ({}));
   toast(j.ok ? `✅ 每日领取时间已保存：${t}` : '保存失败：' + (j.error || ''), !!j.ok);

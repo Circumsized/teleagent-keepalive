@@ -1,13 +1,11 @@
 {
-  "name": "teleagent-free-keepalive",
-  "version": "2.1.8",
-  "description": "TeleAgent cloud PC keepalive + daily points + power management console",
+  "name": "teleagent-keepalive-plus",
+  "version": "3.2.1",
+  "description": "TeleAgent multi-account cloud PC keepalive + daily points + power management console + OpenAI-compatible API proxy",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
-  },
-  "dependencies": {
-    "ws": "^8.18.0"
+    "start": "node server.js",
+    "test": "node test/smoke.js"
   },
   "engines": {
     "node": ">=18"

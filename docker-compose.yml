@@ -1,14 +1,19 @@
 services:
-  teleagent-free-keepalive:
+  teleagent-keepalive-plus:
     build: .
-    container_name: teleagent-free-keepalive
+    container_name: teleagent-keepalive-plus
     restart: unless-stopped
     ports:
-      # 走 Cloudflare Tunnel（cloudflared 同机）时建议改为 "127.0.0.1:8590:8590"，origin 不对外开口
-      - "8590:8590"
+      # 默认只绑回环（安全默认值）。需要局域网/公网访问时：
+      #   1) 必须设置 TA_PANEL_USER + TA_PANEL_PASSWORD（或 HASH）
+      #   2) 必须设置 TA_PROXY_KEY（或为每个账号配置反代密钥）
+      #   3) 再把下一行改成 "0.0.0.0:8590:8590"（或在 .env 中覆盖 COMPOSE_PORT）
+      - "127.0.0.1:8590:8590"
     environment:
       - TZ=Asia/Shanghai
       - PORT=8590
+      # 离线自检：1 = 禁止一切平台连接（含反代、登录、保活），用于本地验证
+      - TA_OFFLINE=${TA_OFFLINE:-}
       # 面板登录保护（Basic Auth）：值由同目录 .env 或部署平台的 Environment variables 注入，
       # 不用改本文件；两项都不设 = 不启用（公网/隧道暴露前务必设置）
       #   TA_PANEL_USER=admin
@@ -19,6 +24,16 @@ services:
       - TA_PANEL_PASSWORD_HASH=${TA_PANEL_PASSWORD_HASH:-}
       # 登录页是否显示用户名提示：默认不显示；需要时设 TA_PANEL_HINT=1
       - TA_PANEL_HINT=${TA_PANEL_HINT:-}
+      # API 反代（/v1/*）：公网暴露前务必设置全局密钥；TA_PROXY_ENABLED=0 可关闭
+      - TA_PROXY_KEY=${TA_PROXY_KEY:-}
+      - TA_PROXY_ENABLED=${TA_PROXY_ENABLED:-}
+      - TA_SK=${TA_SK:-}
+      # 安全与集成开关（默认空 = 不启用）
+      - TA_ALLOW_INSECURE=${TA_ALLOW_INSECURE:-}
+      - TA_NOTIFY_HOSTS=${TA_NOTIFY_HOSTS:-}
+      - TA_PROXY_UPSTREAM=${TA_PROXY_UPSTREAM:-}
+      - TA_DESKTOP_DIR=${TA_DESKTOP_DIR:-}
     volumes:
       - ./data:/app/data
-      # 鉴权：页面「账号登录」输入手机号+密码，JWT 自动写入 data/jwt.txt 并自动续期
+      # 鉴权：面板「多账号」页添加账号（手机号/用户名+密码），各账号 JWT 自动写入 data/accounts/<id>/ 并自动续期
+
